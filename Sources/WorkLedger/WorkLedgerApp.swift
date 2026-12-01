@@ -1,0 +1,218 @@
+import AppKit
+import Carbon
+import SwiftUI
+import WorkLedgerCore
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var ledger = Ledger()
+    @Published var errorMessage: String?
+    private let store: LedgerStore
+    private var isReadable = true
+
+    init(store: LedgerStore) {
+        self.store = store
+        do {
+            ledger = try store.load()
+        } catch {
+            isReadable = false
+            errorMessage = "Не удалось прочитать журнал. Файл сохранён без изменений. Проверьте его и перезапустите WorkLedger."
+        }
+    }
+
+    private func change(_ update: (inout Ledger) throws -> Void) -> Bool {
+        guard isReadable else {
+            errorMessage = "Журнал недоступен. Исходный файл не изменён."
+            return false
+        }
+        var copy = ledger
+        do {
+            try update(&copy)
+        } catch {
+            errorMessage = Self.explain(error)
+            return false
+        }
+        do {
+            try store.save(copy)
+            ledger = copy
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Не удалось сохранить журнал. Изменения не применены."
+            return false
+        }
+    }
+
+    func toggle(_ projectID: UUID) {
+        _ = change { ledger in
+            if ledger.active?.projectID == projectID {
+                try ledger.stop(at: Date())
+            } else {
+                try ledger.start(projectID: projectID, at: Date())
+            }
+        }
+    }
+
+    func stop() { _ = change { try $0.stop(at: Date()) } }
+    @discardableResult func saveProject(_ project: Project) -> Bool {
+        change { try $0.saveProject(project) }
+    }
+    @discardableResult func saveSession(_ session: Session) -> Bool {
+        change { try $0.saveSession(session) }
+    }
+    func deleteSession(id: UUID) { _ = change { $0.deleteSession(id: id) } }
+
+    private static func explain(_ error: Error) -> String {
+        guard let error = error as? LedgerError else { return "Не удалось изменить журнал." }
+        switch error {
+        case .invalidProjectName: return "Введите название проекта."
+        case .invalidCurrency: return "Укажите код валюты из трёх букв, например EUR."
+        case .invalidRate: return "Ставка не может быть отрицательной."
+        case .invalidLimit: return "Лимит должен быть больше нуля."
+        case .missingProject: return "Проект не найден."
+        case .invalidTimeRange: return "Время окончания должно быть позже начала."
+        case .overlappingSession: return "Это время пересекается с другой записью или активным таймером."
+        }
+    }
+}
+
+@main
+struct WorkLedgerMain {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let model: AppModel
+    private let smokeTest: Bool
+    private var menuItem: NSStatusItem?
+    private let popover = NSPopover()
+    private var dashboard: NSWindow?
+    private var ticker: Timer?
+    private var hotKey: EventHotKeyRef?
+    private var hotKeyHandler: EventHandlerRef?
+
+    override init() {
+        let overridePath = ProcessInfo.processInfo.environment["WORKLEDGER_DATA_FILE"]
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let url = overridePath.map { URL(fileURLWithPath: $0) } ??
+            base.appendingPathComponent("WorkLedger", isDirectory: true).appendingPathComponent("ledger.json")
+        model = AppModel(store: LedgerStore(url: url))
+        smokeTest = ProcessInfo.processInfo.environment["WORKLEDGER_SMOKE_TEST"] == "1"
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        menuItem = item
+        item.button?.target = self
+        item.button?.action = #selector(menuClicked)
+        item.button?.imagePosition = .imageLeft
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.animates = !smokeTest
+        popover.contentViewController = NSHostingController(rootView:
+            MenuPanel(model: model, openDashboard: { [weak self] in self?.showDashboard() })
+        )
+        updateStatus()
+        ticker = Timer(timeInterval: 0.5, target: self, selector: #selector(updateStatus), userInfo: nil, repeats: true)
+        if let ticker { RunLoop.main.add(ticker, forMode: .common) }
+        registerKeyboardShortcut()
+        if smokeTest {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                togglePopover()
+                try? await Task.sleep(nanoseconds: 350_000_000)
+                let statusItemOK = item.button?.window != nil
+                let menuOK = popover.isShown
+                let shortcutOK = hotKey != nil
+                showDashboard()
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let dashboardOK = dashboard?.isVisible == true
+                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK), shortcut=\(shortcutOK)")
+                fflush(stdout)
+                Darwin.exit(statusItemOK && menuOK && dashboardOK && shortcutOK ? 0 : 1)
+            }
+        }
+    }
+
+    @objc private func menuClicked() { togglePopover() }
+
+    fileprivate func togglePopover() {
+        guard let button = menuItem?.button else { return }
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            NSApp.activate()
+            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popover.contentViewController?.view.window?.makeKey()
+        }
+    }
+
+    @objc private func updateStatus() {
+        guard let button = menuItem?.button else { return }
+        if let active = model.ledger.active,
+           let project = model.ledger.projects.first(where: { $0.id == active.projectID }) {
+            let seconds = Int(max(0, Date().timeIntervalSince(active.start)))
+            let elapsed = String(format: "%02d:%02d", seconds / 3600, seconds / 60 % 60)
+            button.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
+            button.title = " " + String(project.name.prefix(16)) + " · " + elapsed
+            button.toolTip = "WorkLedger: \(project.name)"
+        } else {
+            button.image = NSImage(systemSymbolName: "clock", accessibilityDescription: "WorkLedger")
+            button.title = ""
+            button.toolTip = "WorkLedger"
+        }
+    }
+
+    private func showDashboard() {
+        popover.performClose(nil)
+        if dashboard == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 900, height: 610),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered, defer: false
+            )
+            window.title = "WorkLedger"
+            window.minSize = NSSize(width: 720, height: 500)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: DashboardView(model: model))
+            window.setContentSize(NSSize(width: 900, height: 610))
+            window.center()
+            if !smokeTest { window.setFrameAutosaveName("WorkLedgerDashboard") }
+            dashboard = window
+        }
+        NSApp.activate()
+        dashboard?.makeKeyAndOrderFront(nil)
+    }
+
+    private func registerKeyboardShortcut() {
+        var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
+            guard let context else { return OSStatus(eventNotHandledErr) }
+            let delegate = Unmanaged<AppDelegate>.fromOpaque(context).takeUnretainedValue()
+            DispatchQueue.main.async { delegate.togglePopover() }
+            return noErr
+        }, 1, &event, context, &hotKeyHandler)
+        guard status == noErr else { return }
+        let hotKeyID = EventHotKeyID(signature: 0x574C4447, id: 1)
+        let result = RegisterEventHotKey(UInt32(kVK_ANSI_W), UInt32(controlKey | optionKey | cmdKey),
+                                         hotKeyID, GetApplicationEventTarget(), 0, &hotKey)
+        if result != noErr {
+            NSLog("WorkLedger: global shortcut unavailable (%d)", result)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        ticker?.invalidate()
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+    }
+}
