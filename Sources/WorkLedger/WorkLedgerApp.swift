@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var menuItem: NSStatusItem?
     private let popover = NSPopover()
     private var dashboard: NSWindow?
+    private var workCalendar: NSWindow?
     private var settings: NSWindow?
     private var ticker: Timer?
     private var hotKey: EventHotKeyRef?
@@ -130,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             MenuPanel(
                 model: model,
                 openDashboard: { [weak self] in self?.showDashboard() },
+                openCalendar: { [weak self] in self?.showWorkCalendar() },
                 openSettings: { [weak self] in self?.showSettings() }
             )
         )
@@ -152,6 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 showDashboard()
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 let dashboardOK = dashboard?.isVisible == true
+                showWorkCalendar()
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let calendarOK = workCalendar?.isVisible == true
                 showSettings()
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 let settingsOK = settings?.isVisible == true
@@ -159,9 +164,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 let disabledOK = hotKey == nil
                 preferences.shortcutEnabled = true
                 let enabledOK = hotKey != nil
-                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK), shortcut=\(shortcutOK), settings=\(settingsOK), shortcutToggle=\(disabledOK && enabledOK)")
+                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK) , calendar=\(calendarOK), shortcut=\(shortcutOK), settings=\(settingsOK), shortcutToggle=\(disabledOK && enabledOK)")
                 fflush(stdout)
-                Darwin.exit(statusItemOK && menuOK && dashboardOK && shortcutOK && settingsOK && disabledOK && enabledOK ? 0 : 1)
+                Darwin.exit(statusItemOK && menuOK && dashboardOK && calendarOK && shortcutOK && settingsOK && disabledOK && enabledOK ? 0 : 1)
             }
         }
     }
@@ -217,6 +222,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         NSApp.activate()
         dashboard?.makeKeyAndOrderFront(nil)
+    }
+
+    private func showWorkCalendar() {
+        popover.performClose(nil)
+        if workCalendar == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 750, height: 660),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                backing: .buffered, defer: false
+            )
+            window.title = "Календарь WorkLedger"
+            window.minSize = NSSize(width: 650, height: 575)
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: WorkCalendarView(model: model))
+            window.setContentSize(NSSize(width: 750, height: 660))
+            window.center()
+            if !smokeTest { window.setFrameAutosaveName("WorkLedgerCalendar") }
+            workCalendar = window
+        }
+        NSApp.activate()
+        workCalendar?.makeKeyAndOrderFront(nil)
     }
 
     private func showSettings() {

@@ -6,6 +6,7 @@ import WorkLedgerCore
 struct MenuPanel: View {
     @ObservedObject var model: AppModel
     var openDashboard: () -> Void
+    var openCalendar: () -> Void
     var openSettings: () -> Void
     @State private var query = ""
     @FocusState private var searching: Bool
@@ -111,6 +112,7 @@ struct MenuPanel: View {
                     Divider()
                     StatusCommand("Журнал и проекты", action: openDashboard)
                     Divider()
+                    StatusCommand("Календарь", action: openCalendar)
                     StatusCommand("Настройки", action: openSettings)
                     Divider()
                     StatusCommand("Закрыть приложение") { NSApplication.shared.terminate(nil) }
