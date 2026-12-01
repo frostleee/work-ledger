@@ -62,6 +62,10 @@ final class AppModel: ObservableObject {
     }
     func deleteSession(id: UUID) { _ = change { $0.deleteSession(id: id) } }
 
+    @discardableResult func deleteProject(id: UUID) -> Bool {
+        change { try $0.deleteProject(id: id) }
+    }
+
     private static func explain(_ error: Error) -> String {
         guard let error = error as? LedgerError else { return "Не удалось изменить журнал." }
         switch error {
@@ -70,6 +74,8 @@ final class AppModel: ObservableObject {
         case .invalidRate: return "Ставка не может быть отрицательной."
         case .invalidLimit: return "Лимит должен быть больше нуля."
         case .missingProject: return "Проект не найден."
+        case .invalidParent: return "Подпроект можно добавить только к существующему родительскому проекту."
+        case .projectHasActiveTimer: return "Сначала останови таймер этого проекта или его подпроекта."
         case .invalidTimeRange: return "Время окончания должно быть позже начала."
         case .overlappingSession: return "Это время пересекается с другой записью или активным таймером."
         }
@@ -91,9 +97,11 @@ struct WorkLedgerMain {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let model: AppModel
     private let smokeTest: Bool
+    private let preferences: AppPreferences
     private var menuItem: NSStatusItem?
     private let popover = NSPopover()
     private var dashboard: NSWindow?
+    private var settings: NSWindow?
     private var ticker: Timer?
     private var hotKey: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
@@ -105,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             base.appendingPathComponent("WorkLedger", isDirectory: true).appendingPathComponent("ledger.json")
         model = AppModel(store: LedgerStore(url: url))
         smokeTest = ProcessInfo.processInfo.environment["WORKLEDGER_SMOKE_TEST"] == "1"
+        preferences = AppPreferences(defaults: smokeTest ? nil : .standard)
         super.init()
     }
 
@@ -118,12 +127,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
         popover.animates = !smokeTest
         popover.contentViewController = NSHostingController(rootView:
-            MenuPanel(model: model, openDashboard: { [weak self] in self?.showDashboard() })
+            MenuPanel(
+                model: model,
+                openDashboard: { [weak self] in self?.showDashboard() },
+                openSettings: { [weak self] in self?.showSettings() }
+            )
         )
         updateStatus()
         ticker = Timer(timeInterval: 0.5, target: self, selector: #selector(updateStatus), userInfo: nil, repeats: true)
         if let ticker { RunLoop.main.add(ticker, forMode: .common) }
-        registerKeyboardShortcut()
+        preferences.changed = { [weak self] in
+            self?.updateStatus()
+            self?.applyKeyboardShortcut()
+        }
+        applyKeyboardShortcut()
         if smokeTest {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 350_000_000)
@@ -135,9 +152,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 showDashboard()
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 let dashboardOK = dashboard?.isVisible == true
-                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK), shortcut=\(shortcutOK)")
+                showSettings()
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let settingsOK = settings?.isVisible == true
+                preferences.shortcutEnabled = false
+                let disabledOK = hotKey == nil
+                preferences.shortcutEnabled = true
+                let enabledOK = hotKey != nil
+                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK), shortcut=\(shortcutOK), settings=\(settingsOK), shortcutToggle=\(disabledOK && enabledOK)")
                 fflush(stdout)
-                Darwin.exit(statusItemOK && menuOK && dashboardOK && shortcutOK ? 0 : 1)
+                Darwin.exit(statusItemOK && menuOK && dashboardOK && shortcutOK && settingsOK && disabledOK && enabledOK ? 0 : 1)
             }
         }
     }
@@ -162,8 +186,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let seconds = Int(max(0, Date().timeIntervalSince(active.start)))
             let elapsed = String(format: "%02d:%02d", seconds / 3600, seconds / 60 % 60)
             button.image = NSImage(systemSymbolName: "timer", accessibilityDescription: nil)
-            button.title = " " + String(project.name.prefix(16)) + " · " + elapsed
-            button.toolTip = "WorkLedger: \(project.name)"
+            button.title = preferences.showTimerLabel ? " " + String(project.name.prefix(16)) + " · " + elapsed : ""
+            let parentName = project.parentID.flatMap { id in
+                model.ledger.projects.first(where: { $0.id == id })?.name
+            }
+            button.toolTip = "WorkLedger: " + [parentName, project.name, elapsed].compactMap { $0 }.joined(separator: " · ")
         } else {
             button.image = NSImage(systemSymbolName: "clock", accessibilityDescription: "WorkLedger")
             button.title = ""
@@ -192,6 +219,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         dashboard?.makeKeyAndOrderFront(nil)
     }
 
+    private func showSettings() {
+        popover.performClose(nil)
+        if settings == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 460, height: 190),
+                styleMask: [.titled, .closable],
+                backing: .buffered, defer: false
+            )
+            window.title = "Настройки WorkLedger"
+            window.isReleasedWhenClosed = false
+            window.contentViewController = NSHostingController(rootView: SettingsPanel(preferences: preferences))
+            window.setContentSize(NSSize(width: 460, height: 190))
+            window.center()
+            settings = window
+        }
+        NSApp.activate()
+        settings?.makeKeyAndOrderFront(nil)
+    }
+
+    private func applyKeyboardShortcut() {
+        if preferences.shortcutEnabled {
+            guard hotKey == nil else { return }
+            registerKeyboardShortcut()
+        } else {
+            removeKeyboardShortcut()
+            preferences.shortcutAvailable = true
+        }
+    }
+
     private func registerKeyboardShortcut() {
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -201,18 +257,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             DispatchQueue.main.async { delegate.togglePopover() }
             return noErr
         }, 1, &event, context, &hotKeyHandler)
-        guard status == noErr else { return }
+        guard status == noErr else {
+            preferences.shortcutAvailable = false
+            return
+        }
         let hotKeyID = EventHotKeyID(signature: 0x574C4447, id: 1)
         let result = RegisterEventHotKey(UInt32(kVK_ANSI_W), UInt32(controlKey | optionKey | cmdKey),
                                          hotKeyID, GetApplicationEventTarget(), 0, &hotKey)
-        if result != noErr {
-            NSLog("WorkLedger: global shortcut unavailable (%d)", result)
-        }
+        preferences.shortcutAvailable = result == noErr
+        if result != noErr { removeKeyboardShortcut() }
+    }
+
+    private func removeKeyboardShortcut() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+        hotKeyHandler = nil
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         ticker?.invalidate()
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        if let hotKeyHandler { RemoveEventHandler(hotKeyHandler) }
+        removeKeyboardShortcut()
     }
 }

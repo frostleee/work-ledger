@@ -15,11 +15,12 @@ public struct Project: Identifiable, Codable, Equatable, Sendable {
     public var dailyMinutes: Int?
     public var monthlyMinutes: Int?
     public var extraHourlyRate: Decimal?
+    public var parentID: UUID?
 
     public init(
         id: UUID = UUID(), name: String, kind: ContractKind = .hourly,
         currency: String = "EUR", rate: Decimal = 0, dailyMinutes: Int? = nil,
-        monthlyMinutes: Int? = nil, extraHourlyRate: Decimal? = nil
+        monthlyMinutes: Int? = nil, extraHourlyRate: Decimal? = nil, parentID: UUID? = nil
     ) {
         self.id = id
         self.name = name
@@ -29,6 +30,7 @@ public struct Project: Identifiable, Codable, Equatable, Sendable {
         self.dailyMinutes = dailyMinutes
         self.monthlyMinutes = monthlyMinutes
         self.extraHourlyRate = extraHourlyRate
+        self.parentID = parentID
     }
 }
 
@@ -66,6 +68,7 @@ public struct ActiveTimer: Codable, Equatable, Sendable {
 public enum LedgerError: LocalizedError, Equatable, Sendable {
     case invalidProjectName, invalidCurrency, invalidRate, invalidLimit
     case missingProject, invalidTimeRange, overlappingSession
+    case invalidParent, projectHasActiveTimer
 
     public var errorDescription: String? {
         switch self {
@@ -74,6 +77,8 @@ public enum LedgerError: LocalizedError, Equatable, Sendable {
         case .invalidRate: "Rates must be nonnegative numbers."
         case .invalidLimit: "Time limits must be greater than zero."
         case .missingProject: "That project no longer exists."
+        case .invalidParent: "Choose an existing top-level project as the parent. A project with subprojects must remain top-level."
+        case .projectHasActiveTimer: "Stop the running timer before deleting this project."
         case .invalidTimeRange: "Check that the end time is after the start time."
         case .overlappingSession: "That time overlaps another entry or the running timer."
         }
@@ -132,11 +137,36 @@ public struct Ledger: Codable, Equatable, Sendable {
         guard clean.dailyMinutes.map({ $0 > 0 }) ?? true,
               clean.monthlyMinutes.map({ $0 > 0 }) ?? true
         else { throw LedgerError.invalidLimit }
+        if let parentID = clean.parentID {
+            guard parentID != clean.id,
+                  let parent = projects.first(where: { $0.id == parentID }),
+                  parent.parentID == nil,
+                  !projects.contains(where: { $0.parentID == clean.id })
+            else { throw LedgerError.invalidParent }
+        }
         if let index = projects.firstIndex(where: { $0.id == clean.id }) {
             projects[index] = clean
         } else {
             projects.append(clean)
         }
+    }
+
+    public func children(of id: UUID) -> [Project] {
+        projects.filter { $0.parentID == id }
+    }
+
+    /// The project and its direct children, if any. Hierarchy mutations are limited to one level.
+    public func projectIDs(includingChildrenOf id: UUID) -> Set<UUID> {
+        Set([id] + children(of: id).map(\.id))
+    }
+
+    /// Deletes the project, its subprojects, and their entries. A running timer blocks deletion.
+    public mutating func deleteProject(id: UUID) throws {
+        guard projects.contains(where: { $0.id == id }) else { throw LedgerError.missingProject }
+        let ids = projectIDs(includingChildrenOf: id)
+        if let active, ids.contains(active.projectID) { throw LedgerError.projectHasActiveTimer }
+        projects.removeAll { ids.contains($0.id) }
+        sessions.removeAll { ids.contains($0.projectID) }
     }
 
     /// Intervals are half-open: touching endpoints are allowed. The active timer is open ended.
@@ -160,16 +190,18 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
 
     public func duration(
-        projectID: UUID, in interval: DateInterval, now: Date, billableOnly: Bool = false
+        projectID: UUID, in interval: DateInterval, now: Date, billableOnly: Bool = false,
+        includeChildren: Bool = true
     ) -> TimeInterval {
         func seconds(_ start: Date, _ end: Date) -> TimeInterval {
             max(0, min(interval.end, end).timeIntervalSince(max(interval.start, start)))
         }
+        let ids = includeChildren ? projectIDs(includingChildrenOf: projectID) : [projectID]
         var result: TimeInterval = 0
-        for session in sessions where session.projectID == projectID && (!billableOnly || session.billable) {
+        for session in sessions where ids.contains(session.projectID) && (!billableOnly || session.billable) {
             result += seconds(session.start, session.end)
         }
-        if let active, active.projectID == projectID {
+        if let active, ids.contains(active.projectID) {
             result += seconds(active.start, now)
         }
         return result
