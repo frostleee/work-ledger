@@ -4,6 +4,7 @@ import SwiftUI
 import WorkLedgerCore
 
 struct MenuPanel: View {
+    @Environment(\.workLedgerLanguage) private var language
     @ObservedObject var model: AppModel
     var openDashboard: () -> Void
     var openCalendar: () -> Void
@@ -35,38 +36,38 @@ struct MenuPanel: View {
                             Text(LedgerPresentation.clock(context.date.timeIntervalSince(active.start)))
                                 .font(.system(.title2, design: .monospaced).weight(.medium))
                                 .monospacedDigit()
-                                .accessibilityLabel("Время текущей записи")
+                                .accessibilityLabel(language.text(.timerElapsed))
                         }
                         Spacer()
                         Button(action: model.stop) {
-                            Label("Стоп", systemImage: "stop.fill")
+                            Label(language.text(.stop), systemImage: "stop.fill")
                         }
                         .buttonStyle(.borderedProminent)
                     }
                     if let parent = LedgerPresentation.parent(of: project, in: model.ledger) {
-                        Text("Лимиты договора: \(parent.name)").font(.caption).foregroundStyle(.secondary)
+                        Text(language.text(.contractLimits(parent.name))).font(.caption).foregroundStyle(.secondary)
                     }
                     UsageBars(project: LedgerPresentation.parent(of: project, in: model.ledger) ?? project,
                               ledger: model.ledger, now: context.date, compact: true)
                 } else {
-                    Text("Таймер остановлен").foregroundStyle(.secondary)
+                    Text(language.text(.timerStopped)).foregroundStyle(.secondary)
                 }
                 Divider()
                 if model.ledger.projects.isEmpty {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Добавь первый проект").fontWeight(.semibold)
-                        Text("Укажи ставку и лимиты, затем запусти таймер прямо здесь.")
+                        Text(language.text(.firstProject)).fontWeight(.semibold)
+                        Text(language.text(.firstProjectHelp))
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    TextField("Найти проект", text: $query)
+                    TextField(language.text(.findProject), text: $query)
                         .textFieldStyle(.roundedBorder)
                         .focused($searching)
                         .onSubmit {
                             if let first = filteredProjects.first { select(first.id) }
                         }
                     if filteredProjects.isEmpty {
-                        Text("Проекты не найдены").foregroundStyle(.secondary)
+                        Text(language.text(.noProjects)).foregroundStyle(.secondary)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 3) {
@@ -98,7 +99,7 @@ struct MenuPanel: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(LedgerPresentation.projectPath(project, in: model.ledger))
-                                    .help(isActive ? "Остановить таймер" : "Начать работу над проектом")
+                                    .help(isActive ? language.text(.stopTimer) : language.text(.startProject))
                                 }
                             }
                         }
@@ -110,13 +111,13 @@ struct MenuPanel: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Divider()
-                    StatusCommand("Журнал и проекты", action: openDashboard)
+                    StatusCommand(language.text(.dashboard), action: openDashboard)
                     Divider()
-                    StatusCommand("Календарь", action: openCalendar)
-                    StatusCommand("Настройки", action: openSettings)
+                    StatusCommand(language.text(.calendar), action: openCalendar)
+                    StatusCommand(language.text(.settings), action: openSettings)
                     Divider()
-                    StatusCommand("Закрыть приложение") { NSApplication.shared.terminate(nil) }
-                        .help(model.ledger.active == nil ? "Закрыть WorkLedger" : "Активный таймер продолжит отсчёт после выхода")
+                    StatusCommand(language.text(.quit)) { NSApplication.shared.terminate(nil) }
+                        .help(model.ledger.active == nil ? language.text(.quitWorkLedger) : language.text(.timerKeepsRunning))
                 }
             }
             .padding(16)
@@ -159,6 +160,7 @@ private struct StatusCommand: View {
 }
 
 struct DashboardView: View {
+    @Environment(\.workLedgerLanguage) private var language
     @ObservedObject var model: AppModel
     @State private var selection: UUID?
     @State private var range: JournalRange = .week
@@ -174,7 +176,7 @@ struct DashboardView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
-                Section("Проекты") {
+                Section(language.text(.projects)) {
                     ForEach(roots) { project in
                         sidebarRow(project)
                         ForEach(model.ledger.children(of: project.id)) { child in
@@ -190,7 +192,7 @@ struct DashboardView: View {
                     model.errorMessage = nil
                     modal = .project(nil, parentID: nil)
                 } label: {
-                    Label("Новый проект", systemImage: "plus")
+                    Label(language.text(.newProject), systemImage: "plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .buttonStyle(.borderless)
@@ -208,11 +210,11 @@ struct DashboardView: View {
                     Image(systemName: "clock.badge.plus")
                         .font(.system(size: 38)).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    Text("Начни с первого проекта").font(.title2.weight(.semibold))
-                    Text("Можно задать почасовую ставку или фиксированную сумму за месяц.")
+                    Text(language.text(.getStarted)).font(.title2.weight(.semibold))
+                    Text(language.text(.setupHelp))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                    Button("Добавить проект") { modal = .project(nil, parentID: nil) }
+                    Button(language.text(.addProject)) { modal = .project(nil, parentID: nil) }
                         .buttonStyle(.borderedProminent)
                 }
                 .padding(24)
@@ -240,21 +242,21 @@ struct DashboardView: View {
                 } cancel: { modal = nil }
             }
         }
-        .alert(deleting?.title ?? "Удаление", isPresented: Binding(
+        .alert(language.text(deleting?.title ?? .deletion), isPresented: Binding(
             get: { deleting != nil },
             set: { if !$0 { deleting = nil } }
         ), presenting: deleting) { pending in
             switch pending {
             case let .session(session):
-                Button("Удалить запись", role: .destructive) { model.deleteSession(id: session.id) }
-                Button("Отмена", role: .cancel) {}
+                Button(language.text(.deleteEntry), role: .destructive) { model.deleteSession(id: session.id) }
+                Button(language.text(.cancel), role: .cancel) {}
             case .project(_, _, true):
-                Button("Понятно", role: .cancel) {}
+                Button(language.text(.ok), role: .cancel) {}
             case let .project(project, _, false):
-                Button(project.parentID == nil ? "Удалить проект" : "Удалить подпроект", role: .destructive) {
+                Button(project.parentID == nil ? language.text(.deleteProject) : language.text(.deleteSubproject), role: .destructive) {
                     deleteProject(project)
                 }
-                Button("Отмена", role: .cancel) {}
+                Button(language.text(.cancel), role: .cancel) {}
             }
         } message: { pending in
             Text(deletionMessage(pending))
@@ -271,13 +273,13 @@ struct DashboardView: View {
 
     @ViewBuilder private func projectActions(_ project: Project) -> some View {
         if project.parentID == nil {
-            Button("Добавить подпроект", systemImage: "plus") { createChild(of: project) }
+            Button(language.text(.addSubproject), systemImage: "plus") { createChild(of: project) }
         }
-        Button(project.parentID == nil ? "Условия проекта" : "Переименовать", systemImage: "pencil") {
+        Button(project.parentID == nil ? language.text(.projectTerms) : language.text(.rename), systemImage: "pencil") {
             editProject(project)
         }
         Divider()
-        Button(project.parentID == nil ? "Удалить проект…" : "Удалить подпроект…", systemImage: "trash", role: .destructive) {
+        Button(project.parentID == nil ? language.text(.deleteProjectAction) : language.text(.deleteSubprojectAction), systemImage: "trash", role: .destructive) {
             confirmProjectRemoval(project)
         }
     }
@@ -309,13 +311,13 @@ struct DashboardView: View {
     private func deletionMessage(_ pending: PendingDeletion) -> String {
         switch pending {
         case .session:
-            return "Эти часы исчезнут из журнала и расчётов по проекту."
+            return language.text(.deleteEntryHelp)
         case let .project(project, count, timerInTree):
             if timerInTree {
-                return "В проекте «\(project.name)» или его подпроекте работает таймер. Сначала останови его, затем снова выбери удаление."
+                return language.text(.runningDeletionHint(project.name))
             }
             let children = model.ledger.children(of: project.id).count
-            return "«\(project.name)» исчезнет из списка. Это удалит все связанные записи времени (\(count)) и подпроекты (\(children)). Отменить удаление нельзя."
+            return language.text(.deletionDetails(project.name, count, children))
         }
     }
 
@@ -336,15 +338,15 @@ struct DashboardView: View {
                                 Label(parent.name, systemImage: "arrow.turn.up.left").font(.caption)
                             }
                             .buttonStyle(.link)
-                            .help("Открыть родительский проект")
+                            .help(language.text(.openParent))
                         }
                     }
                     Spacer()
                     if parent == nil {
                         Button { createChild(of: project) } label: {
-                            Label("Подпроект", systemImage: "plus")
+                            Label(language.text(.subproject), systemImage: "plus")
                         }
-                        .help("Добавить подпроект")
+                        .help(language.text(.addSubproject))
                     }
                     Menu {
                         projectActions(project)
@@ -353,35 +355,35 @@ struct DashboardView: View {
                     }
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .help("Действия с проектом")
-                    .accessibilityLabel("Действия с проектом")
+                    .help(language.text(.projectActions))
+                    .accessibilityLabel(language.text(.projectActions))
                     Button {
                         model.toggle(project.id)
                     } label: {
-                        Label(running ? "Остановить" : "Старт", systemImage: running ? "stop.fill" : "play.fill")
+                        Label(running ? language.text(.stopAction) : language.text(.startAction), systemImage: running ? "stop.fill" : "play.fill")
                     }
                     .buttonStyle(.borderedProminent)
                 }
                 UsageBars(project: project, ledger: model.ledger, now: now)
                 if parent == nil {
                     if !children.isEmpty {
-                        Text("Время включает проект и его подпроекты.")
+                        Text(language.text(.includesChildren))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ContractSummary(project: project, ledger: model.ledger, now: now)
                 } else if let parent {
-                    Text("Время подпроекта учитывается в общих лимитах и оплате проекта «\(parent.name)».")
+                    Text(language.text(.childTimeHint(parent.name)))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(18)
             Divider()
             HStack {
-                Text("Журнал").font(.headline)
+                Text(language.text(.journal)).font(.headline)
                 Spacer()
-                Picker("Период журнала", selection: $range) {
+                Picker(language.text(.journalPeriod), selection: $range) {
                     ForEach(JournalRange.allCases) { range in
-                        Text(range.rawValue).tag(range)
+                        Text(language.text(range.title)).tag(range)
                     }
                 }
                 .labelsHidden()
@@ -390,15 +392,15 @@ struct DashboardView: View {
                 Button {
                     model.errorMessage = nil
                     modal = .session(nil, project.id)
-                } label: { Label("Добавить время", systemImage: "plus") }
+                } label: { Label(language.text(.addTime), systemImage: "plus") }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 11)
             Divider()
             if sessions.isEmpty {
                 VStack(spacing: 6) {
-                    Text("За этот период записей нет").fontWeight(.medium)
-                    Text("Запусти таймер или добавь время вручную.").foregroundStyle(.secondary)
+                    Text(language.text(.noEntriesInPeriod)).fontWeight(.medium)
+                    Text(language.text(.manualEntryHint)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
@@ -406,8 +408,8 @@ struct DashboardView: View {
                 List(sessions) { session in
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(session.note.isEmpty ? "Рабочая сессия" : session.note).lineLimit(2)
-                            Text(LedgerPresentation.sessionRange(session))
+                            Text(session.note.isEmpty ? language.text(.workSession) : session.note).lineLimit(2)
+                            Text(LedgerPresentation.sessionRange(session, locale: language.locale))
                                 .font(.caption).foregroundStyle(.secondary)
                             if !children.isEmpty,
                                let owner = model.ledger.projects.first(where: { $0.id == session.projectID }) {
@@ -417,7 +419,7 @@ struct DashboardView: View {
                         }
                         Spacer()
                         if !session.billable {
-                            Text("Не оплачивается").font(.caption).foregroundStyle(.secondary)
+                            Text(language.text(.notBillable)).font(.caption).foregroundStyle(.secondary)
                         }
                         Text(LedgerPresentation.hours(session.end.timeIntervalSince(session.start)))
                             .monospacedDigit()
@@ -426,13 +428,13 @@ struct DashboardView: View {
                             modal = .session(session, session.projectID)
                         } label: { Image(systemName: "pencil") }
                         .buttonStyle(.borderless)
-                        .help("Редактировать запись")
-                        .accessibilityLabel("Редактировать запись")
+                        .help(language.text(.editEntry))
+                        .accessibilityLabel(language.text(.editEntry))
                     }
                     .padding(.vertical, 4)
                     .contextMenu {
-                        Button("Редактировать") { modal = .session(session, session.projectID) }
-                        Button("Удалить", role: .destructive) { deleting = .session(session) }
+                        Button(language.text(.edit)) { modal = .session(session, session.projectID) }
+                        Button(language.text(.delete), role: .destructive) { deleting = .session(session) }
                     }
                 }
                 .listStyle(.inset)
@@ -451,8 +453,15 @@ struct DashboardView: View {
     }
 }
 
-private enum JournalRange: String, CaseIterable, Identifiable {
-    case week = "Неделя", month = "Месяц", all = "Весь журнал"
+private enum JournalRange: CaseIterable, Identifiable {
+    case week, month, all
+    var title: LocalizedText {
+        switch self {
+        case .week: .week
+        case .month: .month
+        case .all: .allTime
+        }
+    }
     var id: Self { self }
     var component: Calendar.Component? {
         switch self {
@@ -467,11 +476,11 @@ private enum PendingDeletion {
     case session(Session)
     case project(Project, Int, Bool)
 
-    var title: String {
+    var title: LocalizedText {
         switch self {
-        case .session: "Удалить запись?"
-        case .project(_, _, true): "Сначала останови таймер"
-        case let .project(project, _, false): project.parentID == nil ? "Удалить проект?" : "Удалить подпроект?"
+        case .session: .confirmEntryDeletion
+        case .project(_, _, true): .stopFirst
+        case let .project(project, _, false): project.parentID == nil ? .confirmProjectDeletion : .confirmSubprojectDeletion
         }
     }
 }
@@ -489,6 +498,7 @@ private enum DashboardModal: Identifiable {
 }
 
 private struct UsageBars: View {
+    @Environment(\.workLedgerLanguage) private var language
     var project: Project
     var ledger: Ledger
     var now: Date
@@ -496,8 +506,8 @@ private struct UsageBars: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 7 : 9) {
-            usage("Сегодня", component: .day, limit: project.parentID == nil ? project.dailyMinutes : nil)
-            usage("Этот месяц", component: .month, limit: project.parentID == nil ? project.monthlyMinutes : nil)
+            usage(language.text(.today), component: .day, limit: project.parentID == nil ? project.dailyMinutes : nil)
+            usage(language.text(.thisMonth), component: .month, limit: project.parentID == nil ? project.monthlyMinutes : nil)
         }
     }
 
@@ -516,7 +526,9 @@ private struct UsageBars: View {
                 ProgressView(value: min(elapsed / cap, 1))
                     .tint(over ? .orange : .accentColor)
                     .accessibilityLabel(title)
-                Text(over ? "Сверх лимита: \(LedgerPresentation.shortDuration(elapsed - cap))" : "Осталось \(LedgerPresentation.shortDuration(cap - elapsed))")
+                Text(language.text(over
+                    ? .overLimit(LedgerPresentation.shortDuration(elapsed - cap, language: language))
+                    : .timeRemaining(LedgerPresentation.shortDuration(cap - elapsed, language: language))))
                     .font(.caption)
                     .foregroundStyle(over ? Color.orange : .secondary)
             }
@@ -526,6 +538,7 @@ private struct UsageBars: View {
 }
 
 private struct ContractSummary: View {
+    @Environment(\.workLedgerLanguage) private var language
     var project: Project
     var ledger: Ledger
     var now: Date
@@ -533,24 +546,29 @@ private struct ContractSummary: View {
     var body: some View {
         let billable = LedgerPresentation.logged(project, ledger: ledger, component: .month, now: now, billableOnly: true)
         let estimate = project.monthlyEstimate(billableSeconds: billable)
+        let baseAmount = LedgerPresentation.money(estimate.baseAmount, currency: project.currency, locale: language.locale)
         VStack(alignment: .leading, spacing: 5) {
             if project.kind == .hourly {
                 Label {
-                    Text("По ставке за месяц: \(LedgerPresentation.money(estimate.baseAmount, currency: project.currency))")
+                    Text(language.text(.monthlyEstimate(baseAmount)))
                         .fontWeight(.medium)
                 } icon: { Image(systemName: "creditcard") }
-                Text("Оплачиваемое время: \(LedgerPresentation.hours(billable)) · \(LedgerPresentation.money(project.rate, currency: project.currency))/ч")
+                Text(language.text(.hourlySummary(LedgerPresentation.hours(billable),
+                                                  LedgerPresentation.money(project.rate, currency: project.currency, locale: language.locale))))
                     .foregroundStyle(.secondary)
             } else {
                 Label {
-                    Text("Фикс за месяц: \(LedgerPresentation.money(estimate.baseAmount, currency: project.currency))")
+                    Text(language.text(.fixedSummary(baseAmount)))
                         .fontWeight(.medium)
                 } icon: { Image(systemName: "creditcard") }
-                Text("Согласованная сумма, не отметка об оплате.")
+                Text(language.text(.agreedNotPaid))
                     .foregroundStyle(.secondary)
                 if estimate.unapprovedExtraSeconds > 0 {
-                    let quote = estimate.potentialExtraAmount.map { " · около \(LedgerPresentation.money($0, currency: project.currency))" } ?? " · ставка не указана"
-                    Text("Сверх пакета к согласованию: \(LedgerPresentation.shortDuration(estimate.unapprovedExtraSeconds))\(quote)")
+                    let quote = estimate.potentialExtraAmount.map {
+                        language.text(.extraQuote(LedgerPresentation.money($0, currency: project.currency, locale: language.locale)))
+                    } ?? language.text(.extraRateUnknown)
+                    let duration = LedgerPresentation.shortDuration(estimate.unapprovedExtraSeconds, language: language)
+                    Text(language.text(.pendingExtra(duration, quote)))
                         .foregroundStyle(.orange)
                 }
             }
@@ -563,16 +581,17 @@ private struct ContractSummary: View {
 }
 
 private struct MessageStrip: View {
-    var message: String
+    @Environment(\.workLedgerLanguage) private var language
+    var message: LocalizedText
     var dismiss: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 7) {
             Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text(message).frame(maxWidth: .infinity, alignment: .leading)
+            Text(language.text(message)).frame(maxWidth: .infinity, alignment: .leading)
             Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
-                .accessibilityLabel("Закрыть сообщение")
+                .accessibilityLabel(language.text(.dismissMessage))
         }
         .font(.callout)
         .padding(8)
@@ -604,8 +623,8 @@ private enum LedgerPresentation {
         return String(format: "%d:%02d", minutes / 60, minutes % 60)
     }
 
-    static func shortDuration(_ seconds: TimeInterval) -> String {
-        seconds > 0 && seconds < 60 ? "< 1 мин" : hours(seconds)
+    static func shortDuration(_ seconds: TimeInterval, language: AppLanguage) -> String {
+        seconds > 0 && seconds < 60 ? language.text(.lessThanMinute) : hours(seconds)
     }
 
     static func clock(_ seconds: TimeInterval) -> String {
@@ -613,23 +632,26 @@ private enum LedgerPresentation {
         return String(format: "%02d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
     }
 
-    static func money(_ amount: Decimal, currency: String) -> String {
+    static func money(_ amount: Decimal, currency: String, locale: Locale) -> String {
         let formatter = NumberFormatter()
+        formatter.locale = locale
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "\(amount) \(currency)"
     }
 
-    static func sessionRange(_ session: Session) -> String {
-        let start = session.start.formatted(date: .abbreviated, time: .shortened)
+    static func sessionRange(_ session: Session, locale: Locale) -> String {
+        let dateAndTime = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
+        let start = session.start.formatted(dateAndTime)
         let end = Calendar.autoupdatingCurrent.isDate(session.start, inSameDayAs: session.end)
-            ? session.end.formatted(date: .omitted, time: .shortened)
-            : session.end.formatted(date: .abbreviated, time: .shortened)
+            ? session.end.formatted(Date.FormatStyle(time: .shortened, locale: locale))
+            : session.end.formatted(dateAndTime)
         return "\(start) – \(end)"
     }
 }
 
 private struct ProjectForm: View {
+    @Environment(\.workLedgerLanguage) private var language
     private var existing: Project?
     private var parentID: UUID?
     @ObservedObject var model: AppModel
@@ -642,7 +664,7 @@ private struct ProjectForm: View {
     @State private var daily: String
     @State private var monthly: String
     @State private var extra: String
-    @State private var inputError: String?
+    @State private var inputError: LocalizedText?
     @FocusState private var titleFocused: Bool
 
     init(existing: Project?, parentID: UUID?, model: AppModel, onSave: @escaping (UUID) -> Void, cancel: @escaping () -> Void) {
@@ -663,35 +685,35 @@ private struct ProjectForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(parentID == nil
-                 ? (existing == nil ? "Новый проект" : "Условия проекта")
-                 : (existing == nil ? "Новый подпроект" : "Переименовать подпроект"))
+                 ? (existing == nil ? language.text(.newProject) : language.text(.projectTerms))
+                 : (existing == nil ? language.text(.newSubproject) : language.text(.renameSubproject)))
                 .font(.title2.weight(.semibold))
             Form {
-                Section("Проект") {
-                    TextField("Название", text: $name, prompt: Text(parentID == nil ? "Например, Клиент А" : "Например, Сверка отчётов"))
+                Section(language.text(.project)) {
+                    TextField(language.text(.name), text: $name, prompt: Text(parentID == nil ? language.text(.exampleProject) : language.text(.exampleSubproject)))
                         .focused($titleFocused)
                     if parentID == nil {
-                        Picker("Оплата", selection: $kind) {
-                            Text("Почасовая").tag(ContractKind.hourly)
-                            Text("Фикс за месяц").tag(ContractKind.fixed)
+                        Picker(language.text(.billing), selection: $kind) {
+                            Text(language.text(.hourly)).tag(ContractKind.hourly)
+                            Text(language.text(.fixedMonthly)).tag(ContractKind.fixed)
                         }
-                        TextField("Валюта", text: $currency, prompt: Text("EUR"))
-                        TextField(kind == .hourly ? "Ставка за час" : "Сумма за месяц", text: $rate, prompt: Text("0"))
+                        TextField(language.text(.currency), text: $currency, prompt: Text("EUR"))
+                        TextField(kind == .hourly ? language.text(.hourlyRate) : language.text(.monthlyFee), text: $rate, prompt: Text("0"))
                     }
                 }
                 if parentID == nil {
-                    Section("Лимиты") {
-                        TextField("Часов в день", text: $daily, prompt: Text("Например, 4"))
-                        TextField("Часов в месяц", text: $monthly, prompt: Text("Например, 80"))
+                    Section(language.text(.limits)) {
+                        TextField(language.text(.hoursPerDay), text: $daily, prompt: Text(language.text(.exampleFour)))
+                        TextField(language.text(.hoursPerMonth), text: $monthly, prompt: Text(language.text(.exampleEighty)))
                         if kind == .fixed {
-                            TextField("Ставка сверх пакета", text: $extra, prompt: Text("Необязательно"))
+                            TextField(language.text(.extraRate), text: $extra, prompt: Text(language.text(.optional)))
                         }
-                        Text("Лимиты не останавливают таймер. Формат: 4 или 4:30.")
+                        Text(language.text(.limitsHint))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 } else if let parent = model.ledger.projects.first(where: { $0.id == parentID }) {
                     Section {
-                        Text("Ставка и лимиты общие с проектом «\(parent.name)».")
+                        Text(language.text(.inheritedTerms(parent.name)))
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -703,9 +725,9 @@ private struct ProjectForm: View {
             }
             HStack {
                 Spacer()
-                Button("Отмена", action: cancel)
+                Button(language.text(.cancel), action: cancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить", action: submit)
+                Button(language.text(.save), action: submit)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -723,7 +745,7 @@ private struct ProjectForm: View {
         resetError()
         let title = trim(name)
         let code = trim(currency).uppercased()
-        guard !title.isEmpty else { inputError = "Укажи название проекта."; return }
+        guard !title.isEmpty else { inputError = .invalidName; return }
         if let parentID {
             var child = existing ?? Project(name: title, parentID: parentID)
             child.name = title
@@ -731,21 +753,21 @@ private struct ProjectForm: View {
             return
         }
         guard code.range(of: "^[A-Z]{3}$", options: .regularExpression) != nil else {
-            inputError = "Укажи трёхбуквенный код валюты, например EUR, USD или RUB."; return
+            inputError = .invalidFormCurrency; return
         }
         let price = trim(rate).isEmpty ? Decimal.zero : parseDecimal(rate)
-        guard let price, price >= .zero else { inputError = "Ставка должна быть неотрицательным числом."; return }
+        guard let price, price >= .zero else { inputError = .invalidFormRate; return }
         let dailyLimit = parseLimit(daily)
         let monthlyLimit = parseLimit(monthly)
         guard trim(daily).isEmpty || (dailyLimit.map { $0 <= 24 * 60 } ?? false) else {
-            inputError = "Дневной лимит: введи от 0:01 до 24:00."; return
+            inputError = .invalidDailyLimit; return
         }
         guard trim(monthly).isEmpty || (monthlyLimit.map { $0 <= 31 * 24 * 60 } ?? false) else {
-            inputError = "Месячный лимит: введи число часов больше нуля (до 744)."; return
+            inputError = .invalidMonthlyLimit; return
         }
         let extraRate = kind == .fixed && !trim(extra).isEmpty ? parseDecimal(extra) : nil
         guard kind != .fixed || trim(extra).isEmpty || (extraRate.map { $0 >= .zero } ?? false) else {
-            inputError = "Ставка сверх пакета должна быть неотрицательным числом."; return
+            inputError = .invalidExtraRate; return
         }
         let project = Project(id: existing?.id ?? UUID(), name: title, kind: kind, currency: code,
                               rate: price, dailyMinutes: dailyLimit, monthlyMinutes: monthlyLimit,
@@ -784,6 +806,7 @@ private struct ProjectForm: View {
 }
 
 private struct SessionForm: View {
+    @Environment(\.workLedgerLanguage) private var language
     private var existing: Session?
     @ObservedObject var model: AppModel
     var onSave: () -> Void
@@ -793,7 +816,7 @@ private struct SessionForm: View {
     @State private var end: Date
     @State private var note: String
     @State private var billable: Bool
-    @State private var inputError: String?
+    @State private var inputError: LocalizedText?
 
     init(existing: Session?, projectID: UUID, model: AppModel, onSave: @escaping () -> Void, cancel: @escaping () -> Void) {
         self.existing = existing
@@ -812,18 +835,18 @@ private struct SessionForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(existing == nil ? "Добавить время" : "Редактировать запись")
+            Text(existing == nil ? language.text(.addTime) : language.text(.editEntry))
                 .font(.title2.weight(.semibold))
             Form {
-                Picker("Проект", selection: $projectID) {
+                Picker(language.text(.project), selection: $projectID) {
                     ForEach(LedgerPresentation.orderedProjects(in: model.ledger)) { project in
                         Text(LedgerPresentation.projectPath(project, in: model.ledger)).tag(project.id)
                     }
                 }
-                DatePicker("Начало", selection: $start, displayedComponents: [.date, .hourAndMinute])
-                DatePicker("Окончание", selection: $end, displayedComponents: [.date, .hourAndMinute])
-                TextField("Заметка", text: $note, prompt: Text("Что сделал?"))
-                Toggle("Оплачиваемое время", isOn: $billable)
+                DatePicker(language.text(.startTime), selection: $start, displayedComponents: [.date, .hourAndMinute])
+                DatePicker(language.text(.endTime), selection: $end, displayedComponents: [.date, .hourAndMinute])
+                TextField(language.text(.note), text: $note, prompt: Text(language.text(.noteHint)))
+                Toggle(language.text(.billableTime), isOn: $billable)
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
@@ -835,9 +858,9 @@ private struct SessionForm: View {
             }
             HStack {
                 Spacer()
-                Button("Отмена", action: cancel)
+                Button(language.text(.cancel), action: cancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Сохранить", action: submit)
+                Button(language.text(.save), action: submit)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -848,8 +871,8 @@ private struct SessionForm: View {
     private func submit() {
         model.errorMessage = nil
         inputError = nil
-        guard start < end else { inputError = "Окончание должно быть позже начала."; return }
-        guard end <= Date() else { inputError = "Нельзя записать время из будущего."; return }
+        guard start < end else { inputError = .invalidRange; return }
+        guard end <= Date() else { inputError = .futureEntry; return }
         let session = Session(id: existing?.id ?? UUID(), projectID: projectID, start: start, end: end,
                               note: note.trimmingCharacters(in: .whitespacesAndNewlines), billable: billable)
         if model.saveSession(session) { onSave() }

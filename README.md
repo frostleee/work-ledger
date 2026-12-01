@@ -1,48 +1,98 @@
 # WorkLedger
 
-Нативный локальный трекер рабочего времени для macOS: запусти таймер подработки из строки меню и сразу проверь, сколько часов осталось по договорённости.
+[Русская версия](README.ru.md)
 
-## Запуск
+WorkLedger is a native macOS menu bar time tracker for client projects and side work. Start a timer in one click, review your hours, and see how much time is left under a contract. Your data stays on your Mac.
 
-Нужны macOS 14 или новее и инструменты разработчика Apple (Xcode или Command Line Tools). Из папки проекта:
+## Install on macOS
+
+WorkLedger requires **macOS 14 or later**. The [GitHub release](https://github.com/frostleee/work-ledger/releases/tag/v1.0.0) provides a universal installer for Apple silicon and Intel Macs. You don't need Xcode to install or run it. The app is ad hoc signed, not notarized, so macOS may block a downloaded copy.
+
+1. Download and open `WorkLedger-1.0.0.dmg`, or [build a disk image from source](#build-from-source).
+2. Drag **WorkLedger** onto **Applications** in the disk image window.
+3. Launch **WorkLedger** from Applications and eject the disk image in Finder.
+
+To update, choose **Quit** from the WorkLedger menu, repeat the installation, and replace the old app. Your journal and settings are stored separately and stay in place.
+
+## Screenshots
+
+All examples use fictional projects and figures.
+
+### Menu bar timer
+
+<img src="docs/screenshots/menu.png" alt="Menu bar timer" width="336">
+
+### Project journal
+
+<img src="docs/screenshots/journal.png" alt="Project journal" width="760">
+
+### Work calendar
+
+<img src="docs/screenshots/calendar.png" alt="Work calendar" width="720">
+
+## Track your first session
+
+1. Open WorkLedger in the menu bar and choose **Journal and Projects → New Project**. Set an hourly rate or a fixed monthly fee. For a fictional example, enter a **€2,700 monthly fee**, a **3-hour daily limit**, a **60-hour monthly limit**, and a **€55/hour overage rate**.
+2. Select a project to start its timer. Selecting another project stops the current session and starts the next at the same time. Only one timer can run at a time; choose **Stop** to end it.
+3. Open the **Journal** to add time manually, edit session times and notes, or mark a session as non-billable. Sessions cannot overlap, even across projects.
+
+Measurements use the session's start and end times. The active timer is restored when you relaunch the app. WorkLedger does not detect idle time, so be sure to stop the timer for breaks or edit the session later.
+
+The fixed monthly fee is the amount agreed in the contract, not recorded income or a payment. Overage is shown separately as an estimate pending approval. WorkLedger does not convert or combine different currencies.
+
+### Projects and subprojects
+
+Create one level of subprojects, such as **Client → Backend** and **Client → Support**. You can track time on either a parent project or a subproject. The parent total includes its own time and all its subprojects' time; a subproject shows only its own hours.
+
+Deleting a subproject also deletes its entries. Deleting a parent project deletes all of its subprojects and their entries. Stop any active timer on the affected projects before deleting them.
+
+### Work calendar
+
+Select **Calendar** from the menu bar. Dates with work records show the total time for that day. Select a date to view its sessions and filter the calendar by all projects, a parent project and its subprojects, or one subproject.
+
+Sessions that cross midnight are split between days, and the calendar includes elapsed time from a running timer. WorkLedger reads its local journal and does not request access to the macOS Calendar app.
+
+### Language and shortcut
+
+English is the default. Choose **Settings → Language → Русский** to switch to Russian. The change applies immediately and is remembered across launches; it does not translate project names or notes.
+
+Press **⌃⌥⌘W** (Control–Option–Command–W) to open the menu while WorkLedger is running. In **Settings**, you can turn the shortcut on or off and choose whether to show the active project and elapsed time in the menu bar.
+
+## Local data and backups
+
+Projects, sessions, and the active timer are saved to `~/Library/Application Support/WorkLedger/ledger.json`. To back up the journal, quit WorkLedger and copy that file. No account or internet connection is required. WorkLedger does not sync data, take screenshots, or track activity in other apps.
+
+## Build from source
+
+On a Mac with a Swift toolchain from Xcode or the Command Line Tools, run this from the repository root:
+
+```sh
+./scripts/build-dmg.sh
+```
+
+The [DMG script](scripts/build-dmg.sh) builds for the current Mac architecture by default and verifies the disk image at `dist/WorkLedger-<version>.dmg`. This is a local build: the app is ad hoc signed, not Developer ID signed or notarized.
+
+To reproduce the universal build, use `./scripts/build-dmg.sh --arch arm64 --arch x86_64`.
+
+To build and run without installing:
 
 ```sh
 ./scripts/build-app.sh
 open dist/WorkLedger.app
 ```
 
-Ищи WorkLedger в строке меню macOS. По умолчанию **⌃⌥⌘W** открывает меню, когда приложение запущено. Внизу меню находятся **«Журнал и проекты»**, **«Настройки»** и **«Закрыть приложение»**. В настройках можно изменить глобальную клавишу и подпись в строке меню.
-
-## Первый рабочий день
-
-1. Создай проект и выбери оплату: почасовую или фиксированную. Для примера задай фиксированные **€3 200**, дневной лимит **4 часа**, месячный **80 часов** и отдельную ставку сверх лимита **€40/ч**.
-2. Запусти таймер на проекте. Выбери другой проект, чтобы завершить текущую запись и начать новую в тот же момент. **Стоп** завершает таймер. Одновременно работает только один таймер.
-3. Открой журнал, чтобы добавить время вручную, исправить начало и конец, добавить заметку или отметить запись как неоплачиваемую. Пересекающиеся интервалы нельзя записать даже на разные проекты.
-
-Длительность считается по времени начала и конца, а не по числу тиков таймера. Активный таймер восстанавливается после повторного запуска. WorkLedger не отслеживает простой: если оставить таймер запущенным на время перерыва, это время попадёт в запись, пока её не поправить.
-
-Фиксированная сумма обозначает условия договора, а не заработанное или полученное. Часы сверх лимита видны отдельно; отображаемая оценка доплаты не означает согласие клиента. Приложение не конвертирует и не складывает разные валюты.
-
-## Проекты и подпроекты
-
-У проекта можно создать подпроекты, например **Клиент → Бэкенд** и **Клиент → Поддержка**. Вложенность ограничена одним уровнем. Таймер можно запустить на основном проекте или на конкретном подпроекте. В итогах основного проекта учитывается время по нему самому и по всем его подпроектам, а у подпроекта видны только его собственные часы.
-
-Удаление подпроекта затрагивает только его записи. Удаление основного проекта удаляет и его подпроекты вместе с их записями. Если на одном из этих проектов запущен таймер, сначала останови его.
-
-## Календарь работы
-
-В меню WorkLedger выбери **Календарь**. В месячном виде отмечены дни с записями и их суммарное время. Нажми дату, чтобы увидеть записи и время по проектам. Справа можно выбрать все проекты, один проект с его подпроектами или отдельный подпроект.
-
-Сессии через полночь делятся между днями. Активный таймер учитывается по текущему времени. Календарь читает локальный журнал и не требует доступа к приложению «Календарь» macOS.
-
-## Где лежат данные
-
-Проекты, журнал и активный таймер хранятся на Mac в `~/Library/Application Support/WorkLedger/ledger.json`. Чтобы сделать резервную копию, выйди из WorkLedger и скопируй файл. Учёт времени не требует аккаунта или подключения к интернету. Синхронизации, скриншотов и отслеживания активности в других приложениях нет.
-
-## Тесты
+### Run the tests
 
 ```sh
 swift test
 ```
 
-Тесты проверяют переключение проектов, пересечения записей, границы дня и месяца, учёт оплачиваемого времени, совместимость со старым файлом, суммы по подпроектам, удаление проектов и восстановление таймера из файла.
+The tests cover timer switching and recovery, overlapping sessions, date boundaries, billable time, existing journal files, project hierarchy and deletion, and localization catalogs.
+
+### Edit the translations
+
+The installer includes both [English](Sources/WorkLedgerCore/Resources/en.lproj/Localizable.strings) and [Russian](Sources/WorkLedgerCore/Resources/ru.lproj/Localizable.strings) strings. When editing translations, keep the same keys in both files and preserve each positional placeholder's index and type (for example, `%1$@` for text or `%2$ld` for an integer).
+
+## License
+
+WorkLedger is released under the [MIT License](LICENSE).

@@ -6,7 +6,7 @@ import WorkLedgerCore
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var ledger = Ledger()
-    @Published var errorMessage: String?
+    @Published var errorMessage: LocalizedText?
     private let store: LedgerStore
     private var isReadable = true
 
@@ -16,13 +16,13 @@ final class AppModel: ObservableObject {
             ledger = try store.load()
         } catch {
             isReadable = false
-            errorMessage = "Не удалось прочитать журнал. Файл сохранён без изменений. Проверьте его и перезапустите WorkLedger."
+            errorMessage = .loadFailure
         }
     }
 
     private func change(_ update: (inout Ledger) throws -> Void) -> Bool {
         guard isReadable else {
-            errorMessage = "Журнал недоступен. Исходный файл не изменён."
+            errorMessage = .journalUnavailable
             return false
         }
         var copy = ledger
@@ -38,7 +38,7 @@ final class AppModel: ObservableObject {
             errorMessage = nil
             return true
         } catch {
-            errorMessage = "Не удалось сохранить журнал. Изменения не применены."
+            errorMessage = .saveFailure
             return false
         }
     }
@@ -66,18 +66,18 @@ final class AppModel: ObservableObject {
         change { try $0.deleteProject(id: id) }
     }
 
-    private static func explain(_ error: Error) -> String {
-        guard let error = error as? LedgerError else { return "Не удалось изменить журнал." }
+    private static func explain(_ error: Error) -> LocalizedText {
+        guard let error = error as? LedgerError else { return .editFailure }
         switch error {
-        case .invalidProjectName: return "Введите название проекта."
-        case .invalidCurrency: return "Укажите код валюты из трёх букв, например EUR."
-        case .invalidRate: return "Ставка не может быть отрицательной."
-        case .invalidLimit: return "Лимит должен быть больше нуля."
-        case .missingProject: return "Проект не найден."
-        case .invalidParent: return "Подпроект можно добавить только к существующему родительскому проекту."
-        case .projectHasActiveTimer: return "Сначала останови таймер этого проекта или его подпроекта."
-        case .invalidTimeRange: return "Время окончания должно быть позже начала."
-        case .overlappingSession: return "Это время пересекается с другой записью или активным таймером."
+        case .invalidProjectName: return .invalidCoreName
+        case .invalidCurrency: return .invalidCoreCurrency
+        case .invalidRate: return .invalidCoreRate
+        case .invalidLimit: return .invalidLimit
+        case .missingProject: return .projectMissing
+        case .invalidParent: return .invalidParent
+        case .projectHasActiveTimer: return .activeTimerPreventsDeletion
+        case .invalidTimeRange: return .invalidCoreRange
+        case .overlappingSession: return .overlap
         }
     }
 }
@@ -128,12 +128,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.delegate = self
         popover.animates = !smokeTest
         popover.contentViewController = NSHostingController(rootView:
-            MenuPanel(
+            LocalizedRoot(preferences: preferences, content: MenuPanel(
                 model: model,
                 openDashboard: { [weak self] in self?.showDashboard() },
                 openCalendar: { [weak self] in self?.showWorkCalendar() },
                 openSettings: { [weak self] in self?.showSettings() }
-            )
+            ))
         )
         updateStatus()
         ticker = Timer(timeInterval: 0.5, target: self, selector: #selector(updateStatus), userInfo: nil, repeats: true)
@@ -142,6 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.updateStatus()
             self?.applyKeyboardShortcut()
         }
+        preferences.languageChanged = { [weak self] in self?.updateWindowTitles() }
         applyKeyboardShortcut()
         if smokeTest {
             Task { @MainActor in
@@ -160,13 +161,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 showSettings()
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 let settingsOK = settings?.isVisible == true
+                let defaultEnglishOK = preferences.language == .english &&
+                    settings?.title == "WorkLedger Settings" && workCalendar?.title == "WorkLedger Calendar"
+                preferences.language = .russian
+                let liveRussianOK = settings?.title == "Настройки WorkLedger" &&
+                    workCalendar?.title == "Календарь WorkLedger" &&
+                    AppLanguage.russian.text(.durationHoursMinutes(2, 15)) == "2 ч 15 мин"
+                preferences.language = .english
+                let liveEnglishOK = settings?.title == "WorkLedger Settings" &&
+                    workCalendar?.title == "WorkLedger Calendar"
+                let languageOK = defaultEnglishOK && liveRussianOK && liveEnglishOK
                 preferences.shortcutEnabled = false
                 let disabledOK = hotKey == nil
                 preferences.shortcutEnabled = true
                 let enabledOK = hotKey != nil
-                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK) , calendar=\(calendarOK), shortcut=\(shortcutOK), settings=\(settingsOK), shortcutToggle=\(disabledOK && enabledOK)")
+                print("WorkLedger smoke: status=\(statusItemOK), menu=\(menuOK), dashboard=\(dashboardOK) , calendar=\(calendarOK), shortcut=\(shortcutOK), settings=\(settingsOK), shortcutToggle=\(disabledOK && enabledOK), language=\(languageOK)")
                 fflush(stdout)
-                Darwin.exit(statusItemOK && menuOK && dashboardOK && calendarOK && shortcutOK && settingsOK && disabledOK && enabledOK ? 0 : 1)
+                Darwin.exit(statusItemOK && menuOK && dashboardOK && calendarOK && shortcutOK && settingsOK && disabledOK && enabledOK && languageOK ? 0 : 1)
             }
         }
     }
@@ -214,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             window.title = "WorkLedger"
             window.minSize = NSSize(width: 720, height: 500)
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: DashboardView(model: model))
+            window.contentViewController = NSHostingController(rootView: LocalizedRoot(preferences: preferences, content: DashboardView(model: model)))
             window.setContentSize(NSSize(width: 900, height: 610))
             window.center()
             if !smokeTest { window.setFrameAutosaveName("WorkLedgerDashboard") }
@@ -232,10 +243,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered, defer: false
             )
-            window.title = "Календарь WorkLedger"
+            window.title = preferences.language.text(.calendarTitle)
             window.minSize = NSSize(width: 650, height: 575)
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: WorkCalendarView(model: model))
+            window.contentViewController = NSHostingController(rootView: LocalizedRoot(preferences: preferences, content: WorkCalendarView(model: model)))
             window.setContentSize(NSSize(width: 750, height: 660))
             window.center()
             if !smokeTest { window.setFrameAutosaveName("WorkLedgerCalendar") }
@@ -249,19 +260,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
         if settings == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 460, height: 190),
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 285),
                 styleMask: [.titled, .closable],
                 backing: .buffered, defer: false
             )
-            window.title = "Настройки WorkLedger"
+            window.title = preferences.language.text(.settingsTitle)
             window.isReleasedWhenClosed = false
-            window.contentViewController = NSHostingController(rootView: SettingsPanel(preferences: preferences))
-            window.setContentSize(NSSize(width: 460, height: 190))
+            window.contentViewController = NSHostingController(rootView: LocalizedRoot(preferences: preferences, content: SettingsPanel(preferences: preferences)))
+            window.setContentSize(NSSize(width: 480, height: 285))
             window.center()
             settings = window
         }
         NSApp.activate()
         settings?.makeKeyAndOrderFront(nil)
+    }
+
+    private func updateWindowTitles() {
+        workCalendar?.title = preferences.language.text(.calendarTitle)
+        settings?.title = preferences.language.text(.settingsTitle)
     }
 
     private func applyKeyboardShortcut() {

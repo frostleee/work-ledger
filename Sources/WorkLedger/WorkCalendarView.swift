@@ -2,6 +2,7 @@ import SwiftUI
 import WorkLedgerCore
 
 struct WorkCalendarView: View {
+    @Environment(\.workLedgerLanguage) private var language
     @ObservedObject var model: AppModel
     @State private var displayedDate = Date()
     @State private var selectedDay: Date?
@@ -18,13 +19,14 @@ struct WorkCalendarView: View {
                     (context.date >= month.start && context.date < month.end ? calendar.startOfDay(for: context.date) : month.start)
                 VStack(alignment: .leading, spacing: 12) {
                     toolbar(month: month, today: context.date)
-                    Text("\(report.count) дн. с записями · \(hours(report.values.flatMap { $0 }.reduce(0) { $0 + $1.duration })) за месяц")
+                    let total = report.values.flatMap { $0 }.reduce(0) { $0 + $1.duration }
+                    Text(language.text(.monthSummary(report.count, hours(total))))
                         .foregroundStyle(.secondary)
                     days(month: month, report: report, selection: day, today: context.date)
                     Divider()
                     let dayEntries = report[day] ?? []
                     HStack {
-                        Text(day.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU"))))
+                        Text(day.formatted(.dateTime.day().month(.wide).year().locale(language.locale)))
                             .font(.headline)
                         Spacer()
                         if !dayEntries.isEmpty {
@@ -44,19 +46,19 @@ struct WorkCalendarView: View {
     private func toolbar(month: DateInterval, today: Date) -> some View {
         HStack {
             Button { moveMonth(-1, from: month.start) } label: { Image(systemName: "chevron.left") }
-                .help("Предыдущий месяц").accessibilityLabel("Предыдущий месяц")
+                .help(language.text(.previousMonth)).accessibilityLabel(language.text(.previousMonth))
             Button { moveMonth(1, from: month.start) } label: { Image(systemName: "chevron.right") }
-                .help("Следующий месяц").accessibilityLabel("Следующий месяц")
+                .help(language.text(.nextMonth)).accessibilityLabel(language.text(.nextMonth))
                 .disabled(calendar.isDate(month.start, equalTo: today, toGranularity: .month))
-            Text(month.start.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "ru_RU"))).capitalized)
+            Text(month.start.formatted(.dateTime.month(.wide).year().locale(language.locale)).capitalized(with: language.locale))
                 .font(.title2.weight(.semibold))
             Spacer()
-            Button("Сегодня") {
+            Button(language.text(.today)) {
                 displayedDate = today
                 selectedDay = calendar.startOfDay(for: today)
             }
-            Picker("Проект", selection: $projectID) {
-                Text("Все проекты").tag(nil as UUID?)
+            Picker(language.text(.project), selection: $projectID) {
+                Text(language.text(.allProjects)).tag(nil as UUID?)
                 ForEach(model.ledger.projects.filter { $0.parentID == nil }) { parent in
                     Text(parent.name).tag(Optional(parent.id))
                     ForEach(model.ledger.children(of: parent.id)) { child in
@@ -65,14 +67,16 @@ struct WorkCalendarView: View {
                 }
             }
             .labelsHidden()
-            .accessibilityLabel("Проект")
+            .accessibilityLabel(language.text(.project))
             .frame(width: 230)
         }
     }
 
     private func days(month: DateInterval, report: [Date: [CalendarWorkEntry]], selection: Date, today: Date) -> some View {
         let dates = monthDays(month)
-        let weekdayNames = calendar.shortStandaloneWeekdaySymbols
+        var labelsCalendar = calendar
+        labelsCalendar.locale = language.locale
+        let weekdayNames = labelsCalendar.shortStandaloneWeekdaySymbols
         let first = calendar.firstWeekday - 1
         let leading = (calendar.component(.weekday, from: month.start) - calendar.firstWeekday + 7) % 7
         return LazyVGrid(columns: columns, spacing: 5) {
@@ -105,14 +109,14 @@ struct WorkCalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(date.formatted(date: .abbreviated, time: .omitted))
-        .accessibilityValue(entries.isEmpty ? "Нет записей" : hours(sum))
+        .accessibilityLabel(date.formatted(Date.FormatStyle(date: .abbreviated, locale: language.locale)))
+        .accessibilityValue(entries.isEmpty ? language.text(.noEntries) : hours(sum))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private func entries(_ values: [CalendarWorkEntry]) -> some View {
         if values.isEmpty {
-            Text("В этот день нет записей.").foregroundStyle(.secondary)
+            Text(language.text(.noEntriesToday)).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             ScrollView {
@@ -124,12 +128,12 @@ struct WorkCalendarView: View {
                                 if !entry.note.isEmpty { Text(entry.note).foregroundStyle(.secondary) }
                             }
                             Spacer()
-                            if entry.running { Text("В работе").foregroundStyle(Color.accentColor) }
-                            if !entry.billable { Text("Не оплачивается").foregroundStyle(.secondary) }
+                            if entry.running { Text(language.text(.running)).foregroundStyle(Color.accentColor) }
+                            if !entry.billable { Text(language.text(.notBillable)).foregroundStyle(.secondary) }
                             VStack(alignment: .trailing, spacing: 3) {
                                 Text(hours(entry.duration)).monospacedDigit()
-                                Text(entry.start.formatted(date: .omitted, time: .shortened) + " – " +
-                                     entry.end.formatted(date: .omitted, time: .shortened))
+                                let timeStyle = Date.FormatStyle(time: .shortened, locale: language.locale)
+                                Text(entry.start.formatted(timeStyle) + " – " + entry.end.formatted(timeStyle))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -141,7 +145,7 @@ struct WorkCalendarView: View {
     }
 
     private func projectName(_ id: UUID) -> String {
-        guard let project = model.ledger.projects.first(where: { $0.id == id }) else { return "Проект" }
+        guard let project = model.ledger.projects.first(where: { $0.id == id }) else { return language.text(.project) }
         let parent = project.parentID.flatMap { id in model.ledger.projects.first(where: { $0.id == id }) }
         return parent.map { $0.name + " / " + project.name } ?? project.name
     }
@@ -169,10 +173,10 @@ struct WorkCalendarView: View {
     }
 
     private func hours(_ seconds: TimeInterval) -> String {
-        if seconds > 0 && seconds < 60 { return "<1 мин" }
+        if seconds > 0 && seconds < 60 { return language.text(.lessThanMinute) }
         let minutes = Int(max(0, seconds) / 60)
-        if minutes < 60 { return "\(minutes) мин" }
-        if minutes % 60 == 0 { return "\(minutes / 60) ч" }
-        return "\(minutes / 60) ч \(minutes % 60) мин"
+        if minutes < 60 { return language.text(.durationMinutes(minutes)) }
+        if minutes % 60 == 0 { return language.text(.durationHours(minutes / 60)) }
+        return language.text(.durationHoursMinutes(minutes / 60, minutes % 60))
     }
 }
