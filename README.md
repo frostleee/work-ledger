@@ -16,8 +16,6 @@ To update, choose **Quit** from the WorkLedger menu, repeat the installation, an
 
 ## Screenshots
 
-All examples use fictional projects and figures.
-
 ### Menu bar timer
 
 <img src="docs/screenshots/menu.png" alt="Menu bar timer" width="336">
@@ -32,7 +30,7 @@ All examples use fictional projects and figures.
 
 ## Track your first session
 
-1. Open WorkLedger in the menu bar and choose **Journal and Projects → New Project**. Set an hourly rate or a fixed monthly fee. For a fictional example, enter a **€2,700 monthly fee**, a **3-hour daily limit**, a **60-hour monthly limit**, and a **€55/hour overage rate**.
+1. Open WorkLedger in the menu bar and choose **Journal and Projects → New Project**. Set an hourly rate or a fixed monthly fee. For example, enter a **€2,700 monthly fee**, a **3-hour daily limit**, a **60-hour monthly limit**, and a **€55/hour overage rate**.
 2. Select a project to start its timer. Selecting another project stops the current session and starts the next at the same time. Only one timer can run at a time; choose **Stop** to end it.
 3. Open the **Journal** to add time manually, edit session times and notes, or mark a session as non-billable. Sessions cannot overlap, even across projects.
 
