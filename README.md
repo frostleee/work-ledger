@@ -38,7 +38,7 @@ Measurements use the session's start and end times. The active timer is restored
 
 ### Overtime and automatic pause
 
-In builds from the current source, WorkLedger can send a macOS notification when a running timer reaches the project's daily or monthly limit. The timer keeps running. Project totals include subprojects, and monthly limits for fixed-fee projects use billable time.
+WorkLedger can send a macOS notification when a running timer reaches the project's daily or monthly limit. The timer keeps running. Project totals include subprojects, and monthly limits for fixed-fee projects use billable time.
 
 In **Settings → Timer and Notifications**, choose **Pause after inactivity** to enable automatic pause. It is off by default. When WorkLedger detects inactivity beyond the selected period, it saves the session up to the last input, not through the idle period. Start the project again when you return. Allow WorkLedger notifications in macOS System Settings to see the alerts.
 
