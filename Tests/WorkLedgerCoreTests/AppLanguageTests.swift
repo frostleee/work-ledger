@@ -40,6 +40,7 @@ final class AppLanguageTests: XCTestCase {
             .deletionDetails("Project", 2, 1), .overLimit("1:00"), .timeRemaining("1:00"),
             .monthlyEstimate("€25"), .hourlySummary("1:00", "€25"), .fixedSummary("€25"),
             .extraQuote("€25"), .pendingExtra("1:00", "€25"), .inheritedTerms("Project"),
+            .dailyOvertimeNoticeBody("Project"), .monthlyOvertimeNoticeBody("Project"), .idlePauseNoticeBody("Project"),
             .monthSummary(1, "1:00"), .durationMinutes(1), .durationHours(1), .durationHoursMinutes(1, 15),
         ]
         let expectedKeys = Set(LocalizedText.allCases.map(\.rawValue) + formats.map { $0.payload.key })

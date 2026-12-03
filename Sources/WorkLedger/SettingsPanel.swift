@@ -15,6 +15,19 @@ final class AppPreferences: ObservableObject {
         }
     }
 
+    static let idlePauseOptions = [0, 5, 10, 15, 30, 60]
+    @Published var timerNotificationsEnabled: Bool {
+        didSet {
+            defaults?.set(timerNotificationsEnabled, forKey: "timerNotificationsEnabled")
+            changed?()
+        }
+    }
+    @Published var idlePauseMinutes: Int {
+        didSet {
+            defaults?.set(idlePauseMinutes, forKey: "idlePauseMinutes")
+        }
+    }
+
     @Published var shortcutAvailable = true
     @Published var shortcutEnabled: Bool {
         didSet {
@@ -31,6 +44,9 @@ final class AppPreferences: ObservableObject {
 
     init(defaults: UserDefaults?) {
         self.defaults = defaults
+        timerNotificationsEnabled = defaults?.object(forKey: "timerNotificationsEnabled") as? Bool ?? true
+        let savedIdle = defaults?.integer(forKey: "idlePauseMinutes") ?? 0
+        idlePauseMinutes = Self.idlePauseOptions.contains(savedIdle) ? savedIdle : 0
         language = AppLanguage(defaults: defaults)
         shortcutEnabled = defaults?.object(forKey: "menuShortcutEnabled") as? Bool ?? true
         showTimerLabel = defaults?.object(forKey: "showTimerLabel") as? Bool ?? true
@@ -76,6 +92,19 @@ struct SettingsPanel: View {
             }
             Section(language.text(.menuBar)) {
                 Toggle(language.text(.showTimer), isOn: $preferences.showTimerLabel)
+            }
+            Section(language.text(.timerAndNotifications)) {
+                Toggle(language.text(.timerNotificationsEnabled), isOn: $preferences.timerNotificationsEnabled)
+                Picker(language.text(.idlePauseAfter), selection: $preferences.idlePauseMinutes) {
+                    ForEach(AppPreferences.idlePauseOptions, id: \.self) { minutes in
+                        Text(minutes == 0 ? language.text(.idlePauseOff) : language.text(.durationMinutes(minutes)))
+                            .tag(minutes)
+                    }
+                }
+                .accessibilityIdentifier("workledger-idle-pause")
+                Text(language.text(.idlePauseHelp))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section(language.text(.keyboardShortcut)) {
                 Toggle(language.text(.openMenuShortcut), isOn: $preferences.shortcutEnabled)

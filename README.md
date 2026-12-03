@@ -34,7 +34,13 @@ To update, choose **Quit** from the WorkLedger menu, repeat the installation, an
 2. Select a project to start its timer. Selecting another project stops the current session and starts the next at the same time. Only one timer can run at a time; choose **Stop** to end it.
 3. Open the **Journal** to add time manually, edit session times and notes, or mark a session as non-billable. Sessions cannot overlap, even across projects.
 
-Measurements use the session's start and end times. The active timer is restored when you relaunch the app. WorkLedger does not detect idle time, so be sure to stop the timer for breaks or edit the session later.
+Measurements use the session's start and end times. The active timer is restored when you relaunch the app.
+
+### Overtime and automatic pause
+
+In builds from the current source, WorkLedger can send a macOS notification when a running timer reaches the project's daily or monthly limit. The timer keeps running. Project totals include subprojects, and monthly limits for fixed-fee projects use billable time.
+
+In **Settings → Timer and Notifications**, choose **Pause after inactivity** to enable automatic pause. It is off by default. When WorkLedger detects inactivity beyond the selected period, it saves the session up to the last input, not through the idle period. Start the project again when you return. Allow WorkLedger notifications in macOS System Settings to see the alerts.
 
 The fixed monthly fee is the amount agreed in the contract, not recorded income or a payment. Overage is shown separately as an estimate pending approval. WorkLedger does not convert or combine different currencies.
 

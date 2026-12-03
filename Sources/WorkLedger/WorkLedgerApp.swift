@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CoreGraphics
 import SwiftUI
 import WorkLedgerCore
 
@@ -9,6 +10,7 @@ final class AppModel: ObservableObject {
     @Published var errorMessage: LocalizedText?
     private let store: LedgerStore
     private var isReadable = true
+    var timerDidChange: ((Date) -> Void)?
 
     init(store: LedgerStore) {
         self.store = store
@@ -43,17 +45,25 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func toggle(_ projectID: UUID) {
-        _ = change { ledger in
+    func toggle(_ projectID: UUID, at date: Date = Date()) {
+        if change({ ledger in
             if ledger.active?.projectID == projectID {
-                try ledger.stop(at: Date())
+                try ledger.stop(at: date)
             } else {
-                try ledger.start(projectID: projectID, at: Date())
+                try ledger.start(projectID: projectID, at: date)
             }
-        }
+        }) { timerDidChange?(date) }
     }
 
-    func stop() { _ = change { try $0.stop(at: Date()) } }
+    func stop() {
+        let now = Date()
+        if change({ try $0.stop(at: now) }) { timerDidChange?(now) }
+    }
+
+    func pauseForIdle(at date: Date) -> Bool {
+        guard ledger.active != nil else { return false }
+        return change { try $0.stop(at: date) }
+    }
     @discardableResult func saveProject(_ project: Project) -> Bool {
         change { try $0.saveProject(project) }
     }
@@ -97,6 +107,10 @@ struct WorkLedgerMain {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let model: AppModel
     private let smokeTest: Bool
+    private let notificationSmokeTest: Bool
+    private var notifications: TimerNotifications?
+    private var overtime = OvertimeMonitor()
+    private var noticeSink: ((String, String) -> Void)?
     private let preferences: AppPreferences
     private var menuItem: NSStatusItem?
     private let popover = NSPopover()
@@ -113,12 +127,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let url = overridePath.map { URL(fileURLWithPath: $0) } ??
             base.appendingPathComponent("WorkLedger", isDirectory: true).appendingPathComponent("ledger.json")
         model = AppModel(store: LedgerStore(url: url))
-        smokeTest = ProcessInfo.processInfo.environment["WORKLEDGER_SMOKE_TEST"] == "1"
-        preferences = AppPreferences(defaults: smokeTest ? nil : .standard)
+        notificationSmokeTest = overridePath != nil &&
+            ProcessInfo.processInfo.environment["WORKLEDGER_NOTIFICATION_SMOKE_TEST"] == "1"
+        smokeTest = overridePath != nil &&
+            ProcessInfo.processInfo.environment["WORKLEDGER_SMOKE_TEST"] == "1"
+        preferences = AppPreferences(defaults: smokeTest || notificationSmokeTest ? nil : .standard)
         super.init()
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if notificationSmokeTest {
+            runNotificationSmokeTest()
+            return
+        }
+        if !smokeTest, Bundle.main.bundleURL.pathExtension == "app",
+           Bundle.main.bundleIdentifier != nil {
+            let service = TimerNotifications()
+            notifications = service
+            if preferences.timerNotificationsEnabled { service.requestPermissionIfNeeded() }
+        }
+        model.timerDidChange = { [weak self] now in self?.checkTimerEvents(at: now) }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menuItem = item
         item.button?.target = self
@@ -141,6 +169,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         preferences.changed = { [weak self] in
             self?.updateStatus()
             self?.applyKeyboardShortcut()
+            if self?.preferences.timerNotificationsEnabled == true {
+                self?.notifications?.requestPermissionIfNeeded()
+            }
         }
         preferences.languageChanged = { [weak self] in self?.updateWindowTitles() }
         applyKeyboardShortcut()
@@ -196,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func updateStatus() {
+        if !smokeTest { checkTimerEvents(at: Date()) }
         guard let button = menuItem?.button else { return }
         if let active = model.ledger.active,
            let project = model.ledger.projects.first(where: { $0.id == active.projectID }) {
@@ -212,6 +244,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.title = ""
             button.toolTip = "WorkLedger"
         }
+    }
+
+    private func checkTimerEvents(at now: Date, systemIdleSeconds: TimeInterval? = nil) {
+        let threshold = preferences.idlePauseMinutes
+        if let timer = model.ledger.active, threshold > 0 {
+            let idle = systemIdleSeconds ?? CGEventSource.secondsSinceLastEventType(
+                .combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!
+            )
+            if let cutoff = IdlePausePolicy.pauseTime(for: timer, detectedAt: now,
+                                                     systemIdleSeconds: idle, thresholdSeconds: Double(threshold) * 60) {
+                if model.pauseForIdle(at: cutoff) {
+                    _ = overtime.update(ledger: model.ledger, at: now)
+                    if let project = model.ledger.projects.first(where: { $0.id == timer.projectID }) {
+                        postTimerNotice(.idlePauseNoticeTitle, .idlePauseNoticeBody(project.name))
+                    }
+                }
+                // Do not announce overtime using time that is about to be removed as idle.
+                return
+            }
+        }
+        if let notice = overtime.update(ledger: model.ledger, at: now) {
+            switch notice.limit {
+            case .daily: postTimerNotice(.overtimeNoticeTitle, .dailyOvertimeNoticeBody(notice.projectName))
+            case .monthly: postTimerNotice(.overtimeNoticeTitle, .monthlyOvertimeNoticeBody(notice.projectName))
+            }
+        }
+    }
+
+    private func postTimerNotice(_ title: LocalizedText, _ body: LocalizedFormat) {
+        guard preferences.timerNotificationsEnabled else { return }
+        let language = preferences.language
+        let text = (language.text(title), language.text(body))
+        if let noticeSink { noticeSink(text.0, text.1) }
+        else { notifications?.post(title: text.0, body: text.1) }
+    }
+
+    private func runNotificationSmokeTest() {
+        let project = Project(name: "Smoke Test Project", dailyMinutes: 1)
+        let start = Date()
+        var delivered: [(String, String)] = []
+        noticeSink = { delivered.append(($0, $1)) }
+        preferences.idlePauseMinutes = 5
+        guard model.ledger.projects.isEmpty, model.ledger.sessions.isEmpty,
+              model.ledger.active == nil, model.saveProject(project) else {
+            print("WorkLedger notification smoke requires a fresh synthetic journal.")
+            Darwin.exit(1)
+        }
+        model.toggle(project.id, at: start)
+        checkTimerEvents(at: start, systemIdleSeconds: 0)
+        checkTimerEvents(at: start.addingTimeInterval(60), systemIdleSeconds: 0)
+        checkTimerEvents(at: start.addingTimeInterval(61), systemIdleSeconds: 0)
+        // The last input was two minutes into the session.
+        preferences.language = .russian
+        checkTimerEvents(at: start.addingTimeInterval(420), systemIdleSeconds: 300)
+        checkTimerEvents(at: start.addingTimeInterval(421), systemIdleSeconds: 301)
+        let overtimeOK = delivered.first?.0 == "Overtime started" &&
+            delivered.first?.1.contains(project.name) == true
+        let pauseOK = delivered.last?.0 == "Таймер на паузе" &&
+            delivered.last?.1.contains(project.name) == true &&
+            model.ledger.active == nil && model.ledger.sessions.count == 1 &&
+            model.ledger.sessions.first?.end == start.addingTimeInterval(120)
+        let countOK = delivered.count == 2
+        print("WorkLedger notification smoke: overtime=\(overtimeOK), idlePause=\(pauseOK), noDuplicates=\(countOK)")
+        fflush(stdout)
+        Darwin.exit(overtimeOK && pauseOK && countOK ? 0 : 1)
     }
 
     private func showDashboard() {
@@ -260,14 +357,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.performClose(nil)
         if settings == nil {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 480, height: 285),
+                contentRect: NSRect(x: 0, y: 0, width: 510, height: 405),
                 styleMask: [.titled, .closable],
                 backing: .buffered, defer: false
             )
             window.title = preferences.language.text(.settingsTitle)
             window.isReleasedWhenClosed = false
             window.contentViewController = NSHostingController(rootView: LocalizedRoot(preferences: preferences, content: SettingsPanel(preferences: preferences)))
-            window.setContentSize(NSSize(width: 480, height: 285))
+            window.setContentSize(NSSize(width: 510, height: 405))
             window.center()
             settings = window
         }

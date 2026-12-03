@@ -140,3 +140,14 @@
 "durationMinutes" = "%1$ld мин";
 "durationHours" = "%1$ld ч";
 "durationHoursMinutes" = "%1$ld ч %2$ld мин";
+
+"timerAndNotifications" = "Таймер и уведомления";
+"timerNotificationsEnabled" = "Уведомлять о переработке и автопаузе";
+"idlePauseAfter" = "Пауза при бездействии";
+"idlePauseOff" = "Выключено";
+"idlePauseHelp" = "Время после последнего действия не учитывается. По возвращении запусти таймер проекта снова.";
+"idlePauseNoticeTitle" = "Таймер на паузе";
+"overtimeNoticeTitle" = "Началась переработка";
+"dailyOvertimeNoticeBody" = "Проект «%1$@» достиг дневного лимита. Таймер продолжает работать.";
+"monthlyOvertimeNoticeBody" = "Проект «%1$@» достиг месячного лимита. Таймер продолжает работать.";
+"idlePauseNoticeBody" = "Не было действий с клавиатурой или мышью. Когда вернёшься к проекту «%1$@», запусти таймер снова.";
