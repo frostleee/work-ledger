@@ -140,3 +140,14 @@
 "durationMinutes" = "%1$ld min";
 "durationHours" = "%1$ld hr";
 "durationHoursMinutes" = "%1$ld hr %2$ld min";
+
+"timerAndNotifications" = "Timer and Notifications";
+"timerNotificationsEnabled" = "Notify about overtime and automatic pauses";
+"idlePauseAfter" = "Pause after inactivity";
+"idlePauseOff" = "Off";
+"idlePauseHelp" = "WorkLedger stops counting from the last input. Start the project again when you return.";
+"idlePauseNoticeTitle" = "Timer paused";
+"overtimeNoticeTitle" = "Overtime started";
+"dailyOvertimeNoticeBody" = "“%1$@” reached its daily limit. The timer is still running.";
+"monthlyOvertimeNoticeBody" = "“%1$@” reached its monthly limit. The timer is still running.";
+"idlePauseNoticeBody" = "No keyboard or mouse activity. Restart the timer for “%1$@” when you’re ready.";

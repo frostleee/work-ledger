@@ -167,6 +167,13 @@ public enum LocalizedText: String, CaseIterable, Sendable {
     case keyboardShortcut
     case openMenuShortcut
     case shortcutUnavailable
+    case timerAndNotifications
+    case timerNotificationsEnabled
+    case idlePauseAfter
+    case idlePauseOff
+    case idlePauseHelp
+    case idlePauseNoticeTitle
+    case overtimeNoticeTitle
     case loadFailure
     case journalUnavailable
     case saveFailure
@@ -205,6 +212,9 @@ public enum LocalizedFormat: Sendable {
     case durationMinutes(Int)
     case durationHours(Int)
     case durationHoursMinutes(Int, Int)
+    case dailyOvertimeNoticeBody(String)
+    case monthlyOvertimeNoticeBody(String)
+    case idlePauseNoticeBody(String)
 
     var payload: (key: String, arguments: [any CVarArg]) {
         switch self {
@@ -224,6 +234,9 @@ public enum LocalizedFormat: Sendable {
         case let .durationMinutes(minutes): ("durationMinutes", [minutes])
         case let .durationHours(hours): ("durationHours", [hours])
         case let .durationHoursMinutes(hours, minutes): ("durationHoursMinutes", [hours, minutes])
+        case let .dailyOvertimeNoticeBody(project): ("dailyOvertimeNoticeBody", [project])
+        case let .monthlyOvertimeNoticeBody(project): ("monthlyOvertimeNoticeBody", [project])
+        case let .idlePauseNoticeBody(project): ("idlePauseNoticeBody", [project])
         }
     }
 }
